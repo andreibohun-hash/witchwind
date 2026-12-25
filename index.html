@@ -74,7 +74,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #btnBoost{right:1.1rem;bottom:calc(1.5rem + var(--sab));width:6.9rem;height:6.9rem;pointer-events:auto;border-radius:50%;transition:transform .1s}#btnBoost svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}#btnBoost span{position:absolute;inset:0;display:grid;place-items:center;font:400 1.35rem/1 Forum,Georgia,serif;text-shadow:0 .08rem .4rem rgba(0,0,0,.8);transition:color .2s}#btnBoost.ready span{color:var(--deep);text-shadow:none}#btnBoost .core{fill:rgba(11,14,22,.5);stroke:var(--line);transition:fill .2s}#btnBoost.ready .core{fill:url(#gold)}#btnBoost.ready{animation:beat 1.1s ease-in-out infinite}#btnBoost:active{transform:scale(.94)}#btnBoost .trk{fill:none;stroke:rgba(246,236,216,.22);stroke-width:7}#btnBoost .fil{fill:none;stroke:var(--house);stroke-width:7}
 @keyframes beat{50%{transform:scale(1.045)}}
 #charm{left:1.1rem;bottom:calc(1.7rem + var(--sab));width:4.4rem;height:4.4rem;display:none}#charm.on{display:block}#charm img{width:100%;filter:drop-shadow(0 .2rem .5rem rgba(0,0,0,.6))}#charm i{position:absolute;left:0;right:0;bottom:-.5rem;height:3px;background:var(--gold);transform-origin:0 0}
-#say{left:0;right:0;top:22.4%;text-align:center;pointer-events:none}#say div{display:inline-block;background:radial-gradient(closest-side,rgba(10,12,20,.46),rgba(10,12,20,.24) 55%,transparent);font:400 2.1rem/1.05 Forum,Georgia,serif;text-shadow:0 0 .14rem rgba(24,14,4,.95),0 .06rem .45rem rgba(0,0,0,.8),0 0 1.3rem rgba(0,0,0,.55);transition:opacity .25s;padding:.55rem 2.4rem}#say div.sm{font-size:1.45rem}#say div.gold{color:#ffdf9c}#say div.bad{color:#ff9d84}#say div.vio{color:#e3ccff}#say div.out{opacity:0}#say div.in{animation:rise .22s ease-out}
+#say{left:0;right:0;top:22.4%;text-align:center;pointer-events:none}#say div{font:400 2.1rem/1.05 Forum,Georgia,serif;text-shadow:0 0 .10rem rgba(24,14,4,1),0 0 .28rem rgba(24,14,4,.85),0 .06rem .7rem rgba(10,8,6,.7),0 0 1.6rem rgba(10,8,6,.5);transition:opacity .25s;padding:.55rem 1rem}#say div.sm{font-size:1.45rem}#say div.gold{color:#ffdf9c}#say div.bad{color:#ff9d84}#say div.vio{color:#e3ccff}#say div.out{opacity:0}#say div.in{animation:rise .22s ease-out}
 @keyframes rise{from{transform:translateY(.7rem) scale(.94)}to{transform:none}}
 #cnt{left:0;right:0;top:25%;text-align:center;font:400 9rem/1 Forum,Georgia,serif;color:#fff1cf;text-shadow:0 .2rem 1.6rem rgba(0,0,0,.6),0 0 3rem rgba(233,194,124,.6)}#cnt.in{animation:cnt .85s ease-out both}@keyframes cnt{0%{transform:scale(1.7)}22%{transform:scale(1)}100%{transform:scale(.88);opacity:.12}}
 #alarm{inset:0;opacity:0;transition:opacity .15s;box-shadow:inset 0 0 3.4rem .3rem rgba(150,80,255,.75)}#alarm.on{opacity:1;animation:alarm .32s steps(2) infinite}@keyframes alarm{50%{opacity:.45}}#alarm.fire{box-shadow:inset 0 0 2.8rem 0 rgba(255,96,30,.6)}
@@ -128,17 +128,17 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
   <div id="dev"></div>
   <div id="toast" class="hide"></div>
 </main>
-<script src="src/tracks.js?v=0844ca89"></script>
-<script src="src/core.js?v=0844ca89"></script>
-<script src="src/gl.js?v=0844ca89"></script>
-<script src="src/shaders.js?v=0844ca89"></script>
-<script src="src/world.js?v=0844ca89"></script>
-<script src="src/post.js?v=0844ca89"></script>
-<script src="src/rider.js?v=0844ca89"></script>
-<script src="src/fx.js?v=0844ca89"></script>
-<script src="src/scene.js?v=0844ca89"></script>
-<script src="src/audio.js?v=0844ca89"></script>
-<script src="src/ui.js?v=0844ca89"></script>
-<script src="src/main.js?v=0844ca89"></script>
+<script src="src/tracks.js?v=9ef9335d"></script>
+<script src="src/core.js?v=9ef9335d"></script>
+<script src="src/gl.js?v=9ef9335d"></script>
+<script src="src/shaders.js?v=9ef9335d"></script>
+<script src="src/world.js?v=9ef9335d"></script>
+<script src="src/post.js?v=9ef9335d"></script>
+<script src="src/rider.js?v=9ef9335d"></script>
+<script src="src/fx.js?v=9ef9335d"></script>
+<script src="src/scene.js?v=9ef9335d"></script>
+<script src="src/audio.js?v=9ef9335d"></script>
+<script src="src/ui.js?v=9ef9335d"></script>
+<script src="src/main.js?v=9ef9335d"></script>
 </body>
 </html>

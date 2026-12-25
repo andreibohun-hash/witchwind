@@ -14,9 +14,9 @@ G.save = readSave();
 
 /* ---------- Качество ---------- */
 const TIERS = [
-  { tier: 0, tex: 512, treeNear: 45, treeFar: 1500, lod: 0.62, reflect: 0.28, shadow: 1024, msaa: 1, dpr: 1 },
-  { tier: 1, tex: 512, treeNear: 72, treeFar: 2300, lod: 0.80, reflect: 0.36, shadow: 1024, msaa: 4, dpr: 1.5 },
-  { tier: 2, tex: 1024, treeNear: 105, treeFar: 3200, lod: 1, reflect: 0.5, shadow: 2048, msaa: 4, dpr: 2 },
+  { tier: 0, tex: 512, treeNear: 45, treeFar: 1500, lod: 0.62, reflect: 0.28, shadow: 1024, msaa: 1, dpr: 1, grass: null },
+  { tier: 1, tex: 512, treeNear: 72, treeFar: 2300, lod: 0.80, reflect: 0.36, shadow: 1024, msaa: 4, dpr: 1.5, grass: [84, 36, 11] },
+  { tier: 2, tex: 1024, treeNear: 105, treeFar: 3200, lod: 1, reflect: 0.5, shadow: 2048, msaa: 4, dpr: 2, grass: [150, 54, 14] },
 ];
 const PHONE = matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent), GFX = { scale: 1, avg: 16, n: 0, tier: 2, soft: 0, probe: null, lock: false };
 function pickTier() { const s = G.save.gfx; GFX.tier = s >= 0 ? s : PHONE ? 1 : 2; Object.assign(Q, TIERS[GFX.tier]); }
@@ -25,7 +25,7 @@ function adapt(ms) {
   if (G.save.gfx === 2 && !PHONE || GFX.lock) return; GFX.avg += (Math.min(ms, 80) - GFX.avg) * 0.04; if (++GFX.n < 70) return; const a = GFX.avg, was = GFX.probe; GFX.probe = null;
   if (was && Math.abs(a - 33) < 2.6 && a > was.ms * 0.92) { GFX.scale = was.scale; GFX.lock = true; fit(true); log('event', 'gfx', 'экран держит 30 кадров, разрешение возвращено'); return; } // энергосбережение: дело не в видеокарте
   if (a > 23 && GFX.scale > 0.56) { GFX.probe = { ms: a, scale: GFX.scale }; GFX.scale = Math.max(0.55, GFX.scale * 0.86); GFX.n = 0; GFX.avg = 18; fit(true); log('event', 'gfx', 'scale=' + GFX.scale.toFixed(2)); }
-  else if (a > 27 && GFX.soft < 2) { GFX.soft++; Q.treeNear *= 0.6; Q.treeFar *= 0.7; Q.lod *= 0.8; if (GFX.soft === 2) { Q.msaa = 1; Q.reflect = 0.22; } POST.w = 0; GFX.n = 0; GFX.avg = 18; fit(true); log('event', 'gfx', 'soft=' + GFX.soft); }
+  else if (a > 27 && GFX.soft < 2) { GFX.soft++; Q.grass = null; Q.treeNear *= 0.6; Q.treeFar *= 0.7; Q.lod *= 0.8; if (GFX.soft === 2) { Q.msaa = 1; Q.reflect = 0.22; } POST.w = 0; GFX.n = 0; GFX.avg = 18; fit(true); log('event', 'gfx', 'soft=' + GFX.soft); }
   else if (a < 14 && GFX.scale < 1 && !GFX.soft) { GFX.scale = Math.min(1, GFX.scale * 1.08); GFX.n = 0; GFX.avg = 17; fit(true); }
 }
 
@@ -74,7 +74,7 @@ async function go(name, arg) {
   const from = G.screen, n = ++goN; log('screen', name, arg === undefined ? '' : arg);
   if (name === 'pause') { G.paused = true; G.screen = 'pause'; show('pause'); SND.quiet(); return; }
   if (name === 'settings' || name === 'races') { UI.sure = false; if (from !== 'settings' && from !== 'races') G.back = from; G.screen = name; show(name); return; }
-  const need = name === 'race' || name === 'intro' ? RACES[G.next].id : name === 'results' ? W.id : name === 'final' ? 'r4' : 'r1'; if (W.id !== need) { G.black = 1; $('black').style.opacity = 1; $('black').className = 'load'; G.wait = true; try { await setLook(need); } catch (e) { if (n === goN) { G.wait = false; $('black').className = ''; toast(tr('Не загрузилось. Проверьте сеть и попробуйте снова', 'Loading failed. Check the network and retry')); } return; } if (n !== goN) return; G.wait = false; $('black').className = ''; }
+  const need = name === 'race' || name === 'intro' ? RACES[G.next].id : name === 'results' ? W.id : name === 'final' ? 'r4' : 'r1'; if (W.id !== need) { G.black = 1; $('black').style.opacity = 1; $('black').className = 'load'; G.wait = true; try { await Promise.all([setLook(need), need === 'r6' ? loadDragon() : 0]); } catch (e) { if (n === goN) { G.wait = false; $('black').className = ''; toast(tr('Не загрузилось. Проверьте сеть и попробуйте снова', 'Loading failed. Check the network and retry')); } return; } if (n !== goN) return; G.wait = false; $('black').className = ''; }
   if (name === 'title') { dropStand(); if (!G.show || !G.attract) { dropShow(); G.attract = true; G.bot = null; G.show = new RaceShow(createRace({ race: 0, seed: 11, up: [2, 3, 2, 3], house: G.save.house, body: G.save.body }), { wide: true }); clearCorridor(G.show.g.T); const g = G.show.g; g.me.auto = true; while (g.me.d < 330) { stepRace(g, CFG.step); g.ev.length = 0; } G.cine = 0; } SND.mode('menu'); }
   if (name === 'rider' || name === 'shop') { dropShow(); G.attract = false; if (!G.stand) { G.stand = new Stand('r1', STAND_AT, G.save.house, G.save.body, G.save.up); clearCorridor(buildTrack('r1')); } G.fresh = -1; SND.mode('menu'); }
   if (name === 'intro') { dropShow(); dropStand(); G.attract = false; G.flyT = 0; clearCorridor(buildTrack(RACES[G.next].id)); SND.mode('menu'); }
@@ -92,7 +92,7 @@ Object.assign(UI.act, {
   riderOk() { SND.play('tap'); store(); const s = G.save; if (!s.met && !s.places.length) { G.free = false; G.next = s.race; go('intro'); } else go('title'); },
   start() { if (G.screen !== 'intro') return; SND.play('tap'); go('race'); }, resume() { SND.play('tap'); G.paused = false; G.screen = 'race'; show('race'); POST.eyeSet = false; }, restart() { SND.play('tap'); go('race'); }, quit() { SND.play('tap'); G.paused = false; go('title'); },
   back() { SND.play('tap'); store(); const b = G.back; if (b === 'pause' || b === 'race') { G.screen = 'pause'; show('pause'); } else go(b === 'load' ? 'title' : b); }, home() { SND.play('tap'); go('title'); },
-  set(v) { const [k, x] = v.split('='); G.save[k] = +x; store(); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); if (k === 'gfx') { GFX.scale = 1; GFX.soft = 0; GFX.probe = null; GFX.lock = false; const tex = Q.tex; pickTier(); Q.tex = tex; W.shadow && (Q.shadow = W.shadowSize || Q.shadow); POST.w = 0; fit(true); } SND.play('tap'); SCR.settings(); },
+  set(v) { const [k, x] = v.split('='); G.save[k] = +x; store(); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); if (k === 'gfx') { GFX.scale = 1; GFX.soft = 0; GFX.probe = null; GFX.lock = false; pickTier(); if (Q.tier > 1) sharpen(); W.shadow && (Q.shadow = W.shadowSize || Q.shadow); POST.w = 0; fit(true); } SND.play('tap'); SCR.settings(); },
   unlock() { G.save.unlockAll = true; store(); log('event', 'cheat', 'unlockAll=true'); toast(tr('Все уровни открыты', 'All levels unlocked')); show(G.screen); }, relock() { G.save.unlockAll = false; store(); log('event', 'cheat', 'unlockAll=false'); show(G.screen); },
   wipe() { if (!UI.sure) { UI.sure = true; SCR.settings(); return; } UI.sure = false; const s = G.save; G.save = Object.assign(newSave(), EXTRA, { sound: s.sound, music: s.music, gfx: s.gfx, sens: s.sens }); store(); toast(tr('Прогресс сброшен', 'Progress reset')); go('title'); G.attract = false; },
   free(v) { const i = +v, s = G.save; if (!(s.unlockAll || i <= s.race || s.cups.length)) { SND.play('no'); toast(tr('Сначала пройдите гонку ', 'Finish race ') + i); return; } SND.play('tap'); G.next = i; G.free = i !== s.race; go('intro'); },
@@ -200,11 +200,11 @@ window.WITCHWIND = {
 (async () => {
   pickTier(); fit(); $('loadTxt').textContent = tr('Ветер просыпается…', 'The wind is waking…'); let k0 = 0, k1 = 0; const bar = () => { $('loadBar').style.transform = `scaleX(${0.75 * k0 + 0.25 * k1})`; };
   if (location.hash === '#unlock') { G.save.unlockAll = true; store(); } if (location.hash === '#dev') { $('dev').classList.add('on'); drawDev(); }
-  initGL(cv); worldPrograms(); postPrograms(); riderPrograms(); fxPrograms(); LOAD.on = (k) => { k0 = Math.max(k0, Math.min(1, LOAD.done / Math.max(LOAD.all, 84))); bar(); };
+  initGL(cv); worldPrograms(); postPrograms(); riderPrograms(); fxPrograms(); LOAD.on = (k) => { k0 = Math.max(k0, Math.min(1, LOAD.done / Math.max(LOAD.all, 81))); bar(); };
   cv.addEventListener('webglcontextlost', (e) => { // видеокарта отобрала кадр: прогресс сохранён, один раз в минуту перезагружаемся сами
     e.preventDefault(); let ago = 1e9; try { ago = Date.now() - (+sessionStorage.getItem('witchwind.lost') || 0); sessionStorage.setItem('witchwind.lost', Date.now()); } catch (x) { ago = 0; }
     if (ago > 60000) { G.ready = false; location.reload(); } else fail(new Error(tr('видеокарта сбросила кадр', 'graphics context lost')));
   });
   await Promise.all([loadWorld(), loadRiders(), loadFx(), skyImage('r1')]); k0 = 1; await compileAll((k) => { k1 = k; bar(); }); bakeNormals(); G.ready = true; fit(true); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); await setLook('r1');
-  const h = location.hash.slice(1), m = h.match(/^r([1-6])$/); await (m ? WITCHWIND.play(+m[1]) : go(['rider', 'shop', 'races', 'settings', 'intro', 'final'].includes(h) ? h : 'title')); lastT = performance.now(); requestAnimationFrame(raf); log('event', 'boot', `${((performance.now() - T0) / 1000).toFixed(1)} с, ${CAPS.name}`);
+  setTimeout(() => { loadDragon().catch(() => {}); if (Q.tier > 1) sharpen(); }, 1500); const h = location.hash.slice(1), m = h.match(/^r([1-6])$/); await (m ? WITCHWIND.play(+m[1]) : go(['rider', 'shop', 'races', 'settings', 'intro', 'final'].includes(h) ? h : 'title')); lastT = performance.now(); requestAnimationFrame(raf); log('event', 'boot', `${((performance.now() - T0) / 1000).toFixed(1)} с, ${CAPS.name}`);
 })().catch(fail);

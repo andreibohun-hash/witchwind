@@ -34,7 +34,9 @@ const SND = (() => {
   }
   S.init = () => {
     if (C) { if (C.state !== 'running') C.resume(); return; } const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; try { C = new AC(); } catch (e) { C = null; return; }
-    const lim = C.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; lim.attack.value = 0.004; lim.release.value = 0.2; lim.connect(C.destination); master = G(muted ? 0 : 0.9, lim); sfx = G(0.9, master); mus = G(musicOn ? 0.62 : 0, master);
+    const lim = C.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; lim.attack.value = 0.004; lim.release.value = 0.2;
+    const sh = C.createWaveShaper(), cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 5, q = Math.abs(x); cv[i] = q < 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((q - 0.7) / 0.28)); } sh.curve = cv; sh.connect(C.destination); lim.connect(G(0.2, sh)); // мягкий потолок: залп эффектов не хрипит
+    master = G(muted ? 0 : 0.9, lim); sfx = G(0.9, master); mus = G(musicOn ? 0.62 : 0, master);
     const n = C.sampleRate * 2, mk = (f) => { const b = C.createBuffer(1, n, C.sampleRate), d = b.getChannelData(0); f(d); return b; }; white = mk((d) => { for (let i = 0; i < n; i++) d[i] = rng() * 2 - 1; }); brown = mk((d) => { let x = 0; for (let i = 0; i < n; i++) { x = (x + (rng() * 2 - 1) * 0.06) * 0.985; d[i] = x * 2.6; } });
     const ir = C.createBuffer(2, C.sampleRate * 2.4, C.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) { const t = i / d.length; d[i] = (rng() * 2 - 1) * Math.pow(1 - t, 3.2) * (i < 900 ? i / 900 : 1); } } rev = C.createConvolver(); rev.buffer = ir; rev.connect(G(0.55, master));
     S.str = F('lowpass', 2100, 0.5, mus); S.str.connect(G(0.5, rev)); S.horn = G(1, mus); S.horn.connect(G(0.6, rev)); S.wet = G(1, mus); S.wet.connect(G(0.7, rev));

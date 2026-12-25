@@ -189,15 +189,14 @@ class Flyer {
     const v = Math.min(17, 4 + o.speed * 0.17) * (1 + 0.25 * this.glow), w = [0, 1, 2].map((i) => -f[i] * v + x[i] * (o.side || 0) * 5 - y[i] * (o.lift || 0) * 4 + y[i] * 0.9); this.near = o.near !== false; if (this.near) this.cape.update(o.dt, this.A, w, o.t, P); else this.cape.fresh = true;
   }
 }
-async function loadRiders() {
-  const J = await loadJSON('assets/models/models.json'), A = 'assets/models/';
-  await Promise.all([...['rider_f', 'rider_m', 'dragon'].map(async (k) => {
-    const [b, c, n] = await Promise.all([loadBin(A + k + '.bin.gz'), loadImage(A + k + '.webp'), loadImage(A + k + '_nrm.webp')]), j = J[k], v = j.v, src = new Uint8Array(b), out = new Uint8Array(v * 16);
+async function loadBody(k) {
+    const J = RID.info, A = 'assets/models/', [b, c, n] = await Promise.all([loadBin(A + k + '.bin.gz'), loadImage(A + k + '.webp'), loadImage(A + k + '_nrm.webp')]), j = J[k], v = j.v, src = new Uint8Array(b), out = new Uint8Array(v * 16);
     for (let i = 0; i < v; i++) { const d = i * 16; for (let q = 0; q < 6; q++) out[d + q] = src[i * 6 + q]; out[d + 6] = src[v * 6 + i * 2]; out[d + 7] = src[v * 6 + i * 2 + 1]; out[d + 8] = src[v * 8 + i * 2]; for (let q = 0; q < 4; q++) out[d + 12 + q] = src[v * 10 + i * 4 + q]; }
     const all = j.lod.reduce((x, y) => x + y, 0), idx = j.wide ? new Uint32Array(b.slice(v * 14, v * 14 + all * 4)) : new Uint16Array(b.slice(v * 14, v * 14 + all * 2)), buf = buffer(out), U = gl.UNSIGNED_SHORT;
     RID.m[k] = { m: vao([{ loc: 0, buf, n: 3, type: U, norm: true, stride: 16, off: 0 }, { loc: 1, buf, n: 2, type: gl.BYTE, norm: true, stride: 16, off: 6 }, { loc: 3, buf, n: 4, type: gl.UNSIGNED_BYTE, norm: true, stride: 16, off: 8 }, { loc: 2, buf, n: 2, type: U, norm: true, stride: 16, off: 12 }], idx), lod: j.lod, lo: j.lo, span: j.hi.map((h, i) => h - j.lo[i]), c: texImage(c), n: texImage(n) };
-  }), ...HOUSES.map(async (h, i) => { RID.crest[i] = texImage(await loadImage('assets/ui/' + h.id + '.webp')); })]);
 }
+async function loadRiders() { RID.info = await loadJSON('assets/models/models.json'); await Promise.all([loadBody('rider_f'), loadBody('rider_m'), ...HOUSES.map(async (h, i) => { RID.crest[i] = texImage(await loadImage('assets/ui/' + h.id + '.webp')); })]); }
+let dragonJob = null; const loadDragon = () => dragonJob || (dragonJob = loadBody('dragon').catch((e) => { dragonJob = null; throw e; })); // нужен только шестой гонке: едет в фоне
 function riderPrograms() {
   PR.rider = program('гонщик', V_RIDER, F_RIDER); PR.gear = program('метла', V_GEAR, F_GEAR); PR.cape = program('плащ', V_CAPE, F_CAPE); PR.dragon = program('дракон', V_DRAGON, F_DRAGON);
   PR.riderD = program('гонщик, тень', V_RIDER, F_NONE); PR.gearD = program('метла, тень', V_GEAR, F_NONE); PR.capeD = program('плащ, тень', V_CAPE, F_NONE);

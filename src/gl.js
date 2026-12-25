@@ -171,12 +171,15 @@ function texImage(img, o) {
   return t;
 }
 function texData(w, h, ifmt, fmt, type, data, o) { const t = gl.createTexture(), T = gl.TEXTURE_2D; bindTex(31, T, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(T, 0, ifmt, w, h, 0, fmt, type, data); if (o && o.mips) gl.generateMipmap(T); texParams(T, o || {}); return t; }
-function texArray(size, imgs, srgb) {
-  const t = gl.createTexture(), T = gl.TEXTURE_2D_ARRAY, lv = Math.floor(Math.log2(size)) + 1; bindTex(31, T, t); gl.texStorage3D(T, lv, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, size, size, imgs.length);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-  imgs.forEach((im, i) => { gl.texSubImage3D(T, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, im); if (im.close) im.close(); }); gl.generateMipmap(T); texParams(T, { mips: true, repeat: true, aniso: 8 });
-  return t;
+function texArray(size, imgs, srgb) { // imgs — картинки либо число пустых слоёв
+  const t = gl.createTexture(), T = gl.TEXTURE_2D_ARRAY, n = imgs.length || imgs; bindTex(31, T, t); gl.texStorage3D(T, Math.floor(Math.log2(size)) + 1, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, size, size, n);
+  if (imgs.length) { imgs.forEach((im, i) => texLayer(t, size, i, im)); texMips(t); } return t;
 }
+function texLayer(t, size, i, im) {
+  const T = gl.TEXTURE_2D_ARRAY; bindTex(31, T, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texSubImage3D(T, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, im); if (im.close) im.close();
+}
+function texMips(t) { const T = gl.TEXTURE_2D_ARRAY; bindTex(31, T, t); gl.generateMipmap(T); texParams(T, { mips: true, repeat: true, aniso: 8 }); }
 
 /* ---------- Цели рендера ---------- */
 function target(w, h, o) { // o: { fmt, depth: 'tex' | 'shadow' | true, mips, nearest }

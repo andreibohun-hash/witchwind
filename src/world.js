@@ -161,15 +161,24 @@ function buildKit(name, J, buf) {
 }
 
 /* ---------- Загрузка мира ---------- */
+/* Полные текстуры земли и стен: по одному слою, уже во время игры, чтобы первый запуск не ждал лишние 8 МБ */
+async function sharpen() {
+  if (W.sharp) return; W.sharp = 1; try {
+    for (const [key, list, end, n, srgb] of [['landC', 'land', '_c.webp', 8, true], ['landN', 'land', '_n.jpg', 8], ['kitC', 'kit', '_c.webp', 10, true], ['kitN', 'kit', '_n.jpg', 10]]) {
+      const t = texArray(1024, n, srgb); for (let i = 0; i < n; i++) { const im = await loadImage('assets/tex/' + list + '_' + i + end); await new Promise((r) => setTimeout(r, 50)); texLayer(t, 1024, i, im); }
+      texMips(t); const old = W[key]; W[key] = t; gl.deleteTexture(old);
+    } W.sharp = 2; log('event', 'gfx', 'полные текстуры');
+  } catch (e) { W.sharp = 0; }
+}
 async function loadWorld() {
   const A = 'assets/'; W.info = await loadJSON(A + 'world/world.json');
   const [tex, kitJ, treeJ, sky] = await Promise.all([loadJSON(A + 'tex/tex.json'), loadJSON(A + 'kit/kit.json'), loadJSON(A + 'tree/tree.json'), loadJSON(A + 'sky/sky.json')]); W.sky = sky;
-  const land = [], kit = [], dir = Q.tex === 512 ? 'tex512/' : 'tex/', arr = (list, pre, ext) => Promise.all(tex[list].map((_, i) => loadImage(A + dir + list + '_' + i + pre + ext))); // телефонам — уменьшенный набор
+  const arr = (list, end) => Promise.all(tex[list].map((_, i) => loadImage(A + 'tex512/' + list + '_' + i + end))); // старт — на лёгком наборе, полный догружает sharpen()
   const jobs = [
     loadBin(A + 'world/near.bin.gz').then((b) => { W.near = decodeHeights(b, W.info.near.n); }), loadBin(A + 'world/far.bin.gz').then((b) => { W.far = decodeHeights(b, W.info.far.n); }),
     loadImage(A + 'world/macro.webp').then((i) => { W.macroImg = i; }), loadImage(A + 'world/macro_far.webp').then((i) => { W.macroFar = texImage(i); }),
-    arr('land', '_c', '.webp').then((l) => { W.landC = texArray(Q.tex, l, true); }), arr('land', '_n', '.jpg').then((l) => { W.landN = texArray(Q.tex, l); }),
-    arr('kit', '_c', '.webp').then((l) => { W.kitC = texArray(Q.tex, l, true); }), arr('kit', '_n', '.jpg').then((l) => { W.kitN = texArray(Q.tex, l); }),
+    arr('land', '_c.webp').then((l) => { W.landC = texArray(512, l, true); }), arr('land', '_n.jpg').then((l) => { W.landN = texArray(512, l); }),
+    arr('kit', '_c.webp').then((l) => { W.kitC = texArray(512, l, true); }), arr('kit', '_n.jpg').then((l) => { W.kitN = texArray(512, l); }),
     loadImage(A + 'fx/noise.png').then((i) => { W.noise = texImage(i, { repeat: true }); }), loadImage(A + 'fx/water1.jpg').then((i) => { W.wave1 = texImage(i, { repeat: true }); }), loadImage(A + 'fx/water2.jpg').then((i) => { W.wave2 = texImage(i, { repeat: true }); }),
     loadImage(A + 'tree/imp_c.webp').then((i) => { W.impC = texImage(i, { aniso: 2 }); }), loadImage(A + 'tree/imp_d.webp').then((i) => { W.impD = texImage(i, { aniso: 2 }); }), loadImage(A + 'tree/bough_c.webp').then((i) => { W.boughC = texImage(i, { aniso: 4 }); }), loadImage(A + 'tree/bough_d.webp').then((i) => { W.boughD = texImage(i, { aniso: 4 }); }),
     loadImage(A + 'fx/crowd.webp').then((i) => { W.crowdC = texImage(i); }), loadImage(A + 'fx/crowd_a.webp').then((i) => { W.crowdA = texImage(i); }), get(A + 'kit/arena_crowd.bin').then((r) => r.arrayBuffer()).then((b) => { W.crowdData = b; tick(); }),
@@ -201,11 +210,58 @@ const F_CROWD = HEAD + FRAME + LIGHT + `
 in vec3 vP; in vec2 vU; in float vS; out vec4 o; uniform sampler2D tA, tB;
 void main() { clipAll(vP); float a = texture(tB, vU).r; if (a < .5) discard; vec3 c = pow(texture(tA, vU).rgb, vec3(2.2)) * vS, v = normalize(uCam.xyz - vP), n = normalize(vec3(v.x, .6, v.z)); float vis = kitVis(vP, n) * landVis(vP + 4.); o = vec4(fog(c * (uSunC.rgb * vis * (.35 + .65 * max(dot(n, uSun.xyz), 0.)) / PI + irr(n) * .8 + vec3(1., .5, .2) * uSun.w * .5), vP), 1.); }`;
 
+/* ---------- Трава вокруг камеры ----------
+   Процессор выбирает видимые метровые ячейки, вершинный шейдер ставит в них травинки по карте высот и тому же покрову, что у рельефа */
+const V_GRASS = HEAD + FRAME + HEIGHT + LAND_TEX + `
+layout(location = 0) in vec4 aB; layout(location = 1) in vec2 aT; layout(location = 4) in vec4 aI; // место и два случая травинки; высота и сторона; ячейка, поворот, ширина
+uniform sampler2D tSunH; uniform sampler2DArrayShadow tShadow; uniform vec2 uFar; out vec3 vP, vC, vN; out vec2 vS;
+float sunAt(vec3 p) {
+  float v = smoothstep(-2.6, .6, p.y - textureLod(tSunH, p.xz / uWN.z + .5, 0.).r);
+  for (int i = 0; i < 2; i++) { float l = i == 0 ? uShI.x : uShI.y; if (l < 0.) continue; vec3 q = (uShM[i] * vec4(p + vec3(0., .4, 0.), 1.)).xyz * .5 + .5; if (min(min(q.x, q.y), min(1. - q.x, 1. - q.y)) < .004 || q.z > 1.) continue; v = min(v, texture(tShadow, vec4(q.xy, l, q.z - .0008))); }
+  for (int i = 0; i < 8; i++) { vec3 d = uBlob[i].xyz - p; float t = dot(d, uSun.xyz); if (t < .4 || t > 90. || uBlob[i].w <= 0.) continue; vec3 o = d - uSun.xyz * t; float r = uBlob[i].w + t * .035; v *= 1. - .62 * exp(-dot(o, o) / (r * r)) * exp(-t * .02); }
+  return v;
+}
+void main() {
+  float h = hash1(mod(aI.xy, 997.) + 3.7), r1 = fract(aB.z + h), r2 = fract(aB.w + h * 7.13), r3 = fract(r1 * 5.3 + r2 * 3.1); vec2 q = aB.xy - .5; if (mod(aI.z, 2.) > .5) q = q.yx; if (mod(floor(aI.z * .5), 2.) > .5) q.x = -q.x; if (aI.z > 3.5) q.y = -q.y; vec2 p = aI.xy + .5 + q * 1.06;
+  vP = vC = vN = vec3(0.); vS = vec2(0.); gl_Position = vec4(2., 2., 2., 1.); if (!isNear(p)) return;
+  float y = hMap(tH, uWN, p), dist = distance(vec3(p.x, y, p.y), uCam.xyz), fade = 1. - smoothstep(uFar.x, uFar.y, dist * (.9 + .2 * r3)); if (fade <= .02) return;
+  vec4 nm = textureLod(tN, p / uWN.z + .5, 0.); vec3 N; N.xz = nm.xy * 2. - 1.; N.y = sqrt(max(1. - dot(N.xz, N.xz), .02)); vec3 mac = textureLod(tM, p / uWN.z + .5, 0.).rgb, q1 = textureLod(tNoise, p * .0023, 0.).rgb, q2 = textureLod(tNoise, ROT * p * .019, 0.).rgb, q3 = textureLod(tNoise, p * .13, 0.).rgb;
+  float sl = N.y + (q2.g - .5) * .14 + (nm.z - .5) * .2, cliff = smoothstep(.82, .70, sl), hi = smoothstep(260., 460., y + (q1.r - .5) * 190.), stony = smoothstep(.94, .84, sl) * (1. - cliff), shore = smoothstep(3.6, .9, y + (q2.r - .5) * 3.4), bed = smoothstep(.62, .86, mac.r + (q3.g - .5) * .2) * step(y, 260.);
+  float wood = smoothstep(.18, .52, mac.b + (q3.g - .5) * .26 + (q2.r - .5) * .2), dry = smoothstep(.42, .72, q1.r * .75 + q2.r * .35 + hi * .45), low = (1. - cliff) * (1. - max(shore, bed * .7)), open = low * (1. - wood) * (1. - max(stony, hi) * .85);
+  float ar = smoothstep(1.12, .96, length((p - vec2(-770., 40.)) / vec2(96., 50.))), a = open * (1. - dry), b = open * dry, c = low * wood * .30 + low * stony * .25; a = mix(a, .85, ar); b = mix(b, .15, ar); c *= 1. - ar;
+  float dens = a + b * .9 + c, tuft = smoothstep(.25, .60, q3.r * .6 + texture(tNoise, p * .43).g * .5); if (r1 > dens * mix(.62, 1., tuft)) return;
+  float H = mix(.16, .46, r2) * mix(.62, 1.35, tuft) * mix(1., .50, ar) * fade, L = mix(.12, .95, r3), k = r3 * 47., t = aT.x; vec2 d = vec2(cos(k), sin(k));
+  float wind = (sin(uCam.w * 1.7 + p.x * .21 + p.y * .17) * .6 + sin(uCam.w * 3.9 + p.x * .9 + r2 * 6.) * .4 + .4) * .22 * (1. + 2. * uSky.w); vec2 bend = d * L * H + vec2(.8, .5) * wind * H;
+  vec3 base = vec3(p.x, y - .02, p.y), at = base + vec3(bend.x * t * t, H * t * (1. - .28 * L * t), bend.y * t * t), T = normalize(vec3(bend.x * 2. * t, H * (1. - .56 * L * t), bend.y * 2. * t) + 1e-5), V = normalize(uCam.xyz - at), S = normalize(cross(T, V));
+  float w = max((.010 + .009 * r3) * aI.w, dist * .00100 * aI.w) * (1. - .45 * t) * min(1., fade * 2.); vP = at + S * aT.y * w; vN = normalize(N * .9 + vec3(d.x, .15, d.y) * .35 + V * .15);
+  vec3 ca = textureLod(tLandC, vec3(p / uRep[0], 0.), 5.).rgb * uTint[0], cb = textureLod(tLandC, vec3(p / uRep[1], 1.), 5.).rgb * uTint[1], cc = textureLod(tLandC, vec3(p / uRep[2], 2.), 5.).rgb * uTint[2] * vec3(.75, 1., .55);
+  vC = (ca * a + cb * b + cc * c) / max(a + b + c, .01) * (.74 + .31 * q1.r + .22 * q2.g) * (.80 + .40 * nm.z) * mix(vec3(1.), mix(vec3(1.34, 1.10, .62), vec3(.78, 1.08, .72), r3) * mix(.80, 1.40, r2), .8 * fade + .2) * mix(mix(.95, .50, fade), 1.45, t);
+  vS = vec2(sunAt(vec3(p.x, y + .3, p.y)), mix(mix(.9, .40, fade), 1., t)); gl_Position = uVP * vec4(vP, 1.);
+}`;
+const F_GRASS = HEAD + FRAME + LIGHT + LEAF + `
+in vec3 vP, vC, vN; in vec2 vS; out vec4 o; void main() { o = vec4(fog(leafLight(vC, normalize(vN), vP, vS.x, vS.y), vP), 1.); }`;
+function growGrass(n) { // метровый участок в трёх подробностях: изогнутые травинки, простые, редкие широкие
+  const rng = mulberry32(5), B = Array.from({ length: n }, () => [rng(), rng(), rng(), rng()]), K = W.kits.castle; W.grass = { no: [K.lo[0], K.lo[2], K.hi[0], K.hi[2]], L: [[n, 2, 1], [Math.round(n * 0.72), 1, 1.25], [Math.round(n * 0.30), 1, 2.0]].map(([c, seg, wide]) => {
+    const v = [], I = []; for (let i = 0; i < c; i++) { const o = v.length / 6; for (const [t, s] of seg > 1 ? [[0, -1], [0, 1], [0.5, -1], [0.5, 1], [1, 0]] : [[0, -1], [0, 1], [1, 0]]) v.push(...B[i], t, s); if (seg > 1) I.push(o, o + 1, o + 3, o, o + 3, o + 2, o + 2, o + 3, o + 4); else I.push(o, o + 1, o + 2); }
+    const vb = buffer(new Float32Array(v)), ib = buffer(new Float32Array(2600 * 4).byteLength, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW); return { wide, n: 0, d: new Float32Array(2600 * 4), ib, m: vao([{ loc: 0, buf: vb, n: 4, stride: 24 }, { loc: 1, buf: vb, n: 2, stride: 24, off: 16 }, { loc: 4, buf: ib, n: 4, div: 1 }], new Uint16Array(I)) };
+  }) };
+}
+function drawGrass(eye, F, tan, asp, more) {
+  const G = Q.grass; if (!G || eye[1] - groundAt(eye[0], eye[2]) > G[1] * 0.8) return; if (!W.grass || W.grass.of !== G[0]) { growGrass(G[0]); W.grass.of = G[0]; }
+  const far = G[1] * more, l = Math.hypot(F[0], F[2]) || 1, fx = F[0] / l, fz = F[2] / l, wide = tan * asp / Math.max(0.35, l) * 1.12, no = W.grass.no; for (const L of W.grass.L) L.n = 0;
+  const xs = [0, fx * far - fz * wide * far, fx * far + fz * wide * far], zs = [0, fz * far + fx * wide * far, fz * far - fx * wide * far], x0 = Math.floor(eye[0] + Math.min(...xs) - 3), x1 = eye[0] + Math.max(...xs) + 3, z0 = Math.floor(eye[2] + Math.min(...zs) - 3), z1 = eye[2] + Math.max(...zs) + 3;
+  for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+    const dx = x + 0.5 - eye[0], dz = z + 0.5 - eye[2], a = dx * fx + dz * fz, b = Math.abs(dz * fx - dx * fz); if (a < -3 || a > far || b > a * wide + 4 || x > no[0] && x < no[2] && z > no[1] && z < no[3]) continue;
+    const y = groundAt(x + 0.5, z + 0.5), dy = eye[1] - y, d = Math.sqrt(dx * dx + dz * dz + dy * dy); if (y < 0.4 || d > far || !ballSeen(x + 0.5, y + 0.2, z + 0.5, 0.95)) continue; const L = W.grass.L[d < G[2] ? 0 : d < G[2] * 2 ? 1 : 2]; if (L.n >= 2600) continue; const o = L.n++ * 4; L.d[o] = x; L.d[o + 1] = z; L.d[o + 2] = ((x * 7 + z * 13) % 8 + 8) % 8; L.d[o + 3] = L.wide;
+  }
+  state(true, true, '', 0); use(PR.grass, { uFar: [far * 0.62, far * 0.98], uRep: W.rep, uTint: TINT }); for (const L of W.grass.L) if (L.n) { gl.bindBuffer(gl.ARRAY_BUFFER, L.ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, L.d.subarray(0, L.n * 4)); draw(L.m, L.m.count, 0, L.n); }
+}
+
 /* ---------- Программы мира ---------- */
 const PR = {};
 function worldPrograms() {
   PR.land = program('рельеф', V_LAND, F_LAND); PR.kit = program('постройки', V_KIT, F_KIT); PR.depth = program('тень', V_DEPTH, F_NONE); PR.imp = program('дальний лес', V_IMP, F_IMP); PR.tree = program('ближний лес', V_TREE, F_TREE);
-  PR.sky = program('небо', V_FULL, F_SKY); PR.cube = program('куб неба', V_FULL, F_CUBE); PR.norm = program('нормали', V_FULL, F_NORM); PR.sunh0 = program('тень гор 0', V_FULL, F_SUNH0); PR.sunh = program('тень гор', V_FULL, F_SUNH); PR.water = program('вода', V_WATER, F_WATER); PR.crowd = program('трибуны', V_CROWD, F_CROWD);
+  PR.sky = program('небо', V_FULL, F_SKY); PR.cube = program('куб неба', V_FULL, F_CUBE); PR.norm = program('нормали', V_FULL, F_NORM); PR.sunh0 = program('тень гор 0', V_FULL, F_SUNH0); PR.sunh = program('тень гор', V_FULL, F_SUNH); PR.water = program('вода', V_WATER, F_WATER); PR.crowd = program('трибуны', V_CROWD, F_CROWD); PR.grass = program('трава', V_GRASS, F_GRASS);
 }
 
 /* ---------- Подготовка света гонки ---------- */

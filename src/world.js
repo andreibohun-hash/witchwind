@@ -30,12 +30,13 @@ const FO = { vp: 0, ivp: 16, cam: 32, sun: 36, sunc: 40, sh: 44, foga: 80, fogb:
 function pushFrame() { gl.bindBuffer(gl.UNIFORM_BUFFER, frame.buf); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame.data); }
 
 /* ---------- Карта высот ---------- */
-function decodeHeights(buf, n) { // плоскости младших и старших байтов, зигзаг-остатки от предсказания слева и сверху
+function decodeHeights(buf, n, k) { // плоскости младших и старших байтов, зигзаг-остатки от предсказания слева и сверху; k — шаг высоты
   const raw = new Uint8Array(buf), N2 = n * n, q = new Uint16Array(N2);
   for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
     const z = raw[i] | raw[i + N2] << 8, d = (z >> 1) ^ -(z & 1);
     q[i] = d + (x ? q[i - 1] : 0) + (y ? q[i - n] : 0) - (x && y ? q[i - n - 1] : 0);
   }
+  if (k > 1) for (let i = 0; i < N2; i++) q[i] *= k;
   return q;
 }
 function mapAt(q, w, x, z) {
@@ -145,9 +146,9 @@ function buildNearTrees(J) { // три породы из карточек-лап
 /* ---------- Постройки ---------- */
 const KITS = ['castle', 'bridge', 'viaduct', 'abbey', 'arena', 'train'];
 function buildKit(name, J, buf) {
-  const v = J.v, a = new Uint8Array(buf), out = new Uint8Array(v * 16); let o = 0; const pos = new Uint16Array(buf.slice(0, v * 6)); o = v * 6; const c4 = o; o += v * 4; const nr = o; o += v * 2; const uv = o; o += v * 4;
-  const idx = new Uint32Array(buf.slice(o, o + J.all * 4)), P8 = new Uint8Array(pos.buffer);
-  for (let i = 0; i < v; i++) { const d = i * 16; for (let k = 0; k < 6; k++) out[d + k] = P8[i * 6 + k]; out[d + 6] = a[nr + i * 2]; out[d + 7] = a[nr + i * 2 + 1]; for (let k = 0; k < 4; k++) { out[d + 8 + k] = a[c4 + i * 4 + k]; out[d + 12 + k] = a[uv + i * 4 + k]; } }
+  const v = J.v, a = new Uint8Array(buf), out = new Uint8Array(v * 16), o16 = new Uint16Array(out.buffer), pos = new Uint16Array(v * 3), idx = new Uint32Array(J.all); let o = 0;
+  for (let k = 0; k < 3; k++) o = unDelta(a, o, v, 2, pos, k, 3); const c4 = o, nr = o + v * 4; o = nr + v * 2; for (let k = 0; k < 2; k++) o = unDelta(a, o, v, 2, o16, 6 + k, 8); unDelta(a, o, J.all, 3, idx, 0, 1);
+  for (let i = 0; i < v; i++) { const d = i * 16; for (let k = 0; k < 3; k++) o16[i * 8 + k] = pos[i * 3 + k]; out[d + 6] = a[nr + i * 2]; out[d + 7] = a[nr + i * 2 + 1]; for (let k = 0; k < 4; k++) out[d + 8 + k] = a[c4 + k * v + i]; }
   const span = J.hi.map((h, k) => h - J.lo[k]), cell = 48, nx = Math.max(1, Math.ceil(span[0] / cell)), nz = Math.max(1, Math.ceil(span[2] / cell)), cells = [], order = new Uint32Array(J.all); let w = 0;
   for (const [from, to, fine] of [[0, J.big, 0], [J.big, J.all, 1]]) { // разложить треугольники по клеткам, чтобы рисовать только видимое
     const L = Array.from({ length: nx * nz }, () => []);
@@ -161,27 +162,32 @@ function buildKit(name, J, buf) {
 }
 
 /* ---------- Загрузка мира ---------- */
-/* Полные текстуры земли и стен: по одному слою, уже во время игры, чтобы первый запуск не ждал лишние 8 МБ */
+/* Текстуры земли и стен. Титул открывается на наборе 256 (1 МБ), 512 приходит за секунды, 1024 — только сильной видеокарте. Слой за слоем, чтобы кадр не вздрагивал */
+const TEX_SETS = [['landC', 'land', '_c.webp', 8, true], ['landN', 'land', '_n.jpg', 8], ['kitC', 'kit', '_c.webp', 10, true], ['kitN', 'kit', '_n.jpg', 10]];
 async function sharpen() {
-  if (W.sharp) return; W.sharp = 1; try {
-    for (const [key, list, end, n, srgb] of [['landC', 'land', '_c.webp', 8, true], ['landN', 'land', '_n.jpg', 8], ['kitC', 'kit', '_c.webp', 10, true], ['kitN', 'kit', '_n.jpg', 10]]) {
-      const t = texArray(1024, n, srgb); for (let i = 0; i < n; i++) { const im = await loadImage('assets/tex/' + list + '_' + i + end); await new Promise((r) => setTimeout(r, 50)); texLayer(t, 1024, i, im); }
-      texMips(t); const old = W[key]; W[key] = t; gl.deleteTexture(old);
-    } W.sharp = 2; log('event', 'gfx', 'полные текстуры');
-  } catch (e) { W.sharp = 0; }
+  if (W.sharp) return; W.sharp = true; try {
+    while (W.texSize < Q.tex) {
+      const size = W.texSize * 2, dir = 'assets/tex' + (size < 1024 ? size : '') + '/';
+      for (const [key, list, end, n, srgb] of TEX_SETS) {
+        const files = Array.from({ length: n }, (_, i) => load(dir + list + '_' + i + end, (r) => r.blob())); for (const f of files) f.catch(() => {}); const t = texArray(size, n, srgb);
+        try { for (let i = 0; i < n; i++) { const im = await bitmap(await files[i]); await new Promise((r) => setTimeout(r, 50)); texLayer(t, size, i, im); } } catch (e) { gl.deleteTexture(t); throw e; }
+        texMips(t); const old = W[key]; W[key] = t; gl.deleteTexture(old);
+      } W.texSize = size; log('event', 'gfx', 'текстуры ' + size);
+    }
+  } catch (e) { /* сеть: докачает следующий вызов */ } W.sharp = false;
 }
 async function loadWorld() {
   const A = 'assets/'; W.info = await loadJSON(A + 'world/world.json');
   const [tex, kitJ, treeJ, sky] = await Promise.all([loadJSON(A + 'tex/tex.json'), loadJSON(A + 'kit/kit.json'), loadJSON(A + 'tree/tree.json'), loadJSON(A + 'sky/sky.json')]); W.sky = sky;
-  const arr = (list, end) => Promise.all(tex[list].map((_, i) => loadImage(A + 'tex512/' + list + '_' + i + end))); // старт — на лёгком наборе, полный догружает sharpen()
+  const arr = (list, end) => Promise.all(tex[list].map((_, i) => loadImage(A + 'tex256/' + list + '_' + i + end))); W.texSize = 256; // старт — на лёгком наборе, плотный догружает sharpen()
   const jobs = [
-    loadBin(A + 'world/near.bin.gz').then((b) => { W.near = decodeHeights(b, W.info.near.n); }), loadBin(A + 'world/far.bin.gz').then((b) => { W.far = decodeHeights(b, W.info.far.n); }),
+    loadBin(A + 'world/near.bin.gz').then((b) => { W.near = decodeHeights(b, W.info.near.n, W.info.near.k); }), loadBin(A + 'world/far.bin.gz').then((b) => { W.far = decodeHeights(b, W.info.far.n, W.info.far.k); }),
     loadImage(A + 'world/macro.webp').then((i) => { W.macroImg = i; }), loadImage(A + 'world/macro_far.webp').then((i) => { W.macroFar = texImage(i); }),
-    arr('land', '_c.webp').then((l) => { W.landC = texArray(512, l, true); }), arr('land', '_n.jpg').then((l) => { W.landN = texArray(512, l); }),
-    arr('kit', '_c.webp').then((l) => { W.kitC = texArray(512, l, true); }), arr('kit', '_n.jpg').then((l) => { W.kitN = texArray(512, l); }),
-    loadImage(A + 'fx/noise.png').then((i) => { W.noise = texImage(i, { repeat: true }); }), loadImage(A + 'fx/water1.jpg').then((i) => { W.wave1 = texImage(i, { repeat: true }); }), loadImage(A + 'fx/water2.jpg').then((i) => { W.wave2 = texImage(i, { repeat: true }); }),
+    arr('land', '_c.webp').then((l) => { W.landC = texArray(256, l, true); }), arr('land', '_n.jpg').then((l) => { W.landN = texArray(256, l); }),
+    arr('kit', '_c.webp').then((l) => { W.kitC = texArray(256, l, true); }), arr('kit', '_n.jpg').then((l) => { W.kitN = texArray(256, l); }),
+    loadImage(A + 'fx/noise.webp').then((i) => { W.noise = texImage(i, { repeat: true }); }), loadImage(A + 'fx/water1.jpg').then((i) => { W.wave1 = texImage(i, { repeat: true }); }), loadImage(A + 'fx/water2.jpg').then((i) => { W.wave2 = texImage(i, { repeat: true }); }),
     loadImage(A + 'tree/imp_c.webp').then((i) => { W.impC = texImage(i, { aniso: 2 }); }), loadImage(A + 'tree/imp_d.webp').then((i) => { W.impD = texImage(i, { aniso: 2 }); }), loadImage(A + 'tree/bough_c.webp').then((i) => { W.boughC = texImage(i, { aniso: 4 }); }), loadImage(A + 'tree/bough_d.webp').then((i) => { W.boughD = texImage(i, { aniso: 4 }); }),
-    loadImage(A + 'fx/crowd.webp').then((i) => { W.crowdC = texImage(i); }), loadImage(A + 'fx/crowd_a.webp').then((i) => { W.crowdA = texImage(i); }), get(A + 'kit/arena_crowd.bin').then((r) => r.arrayBuffer()).then((b) => { W.crowdData = b; tick(); }),
+    loadImage(A + 'fx/crowd.webp').then((i) => { W.crowdC = texImage(i); }), loadImage(A + 'fx/crowd_a.webp').then((i) => { W.crowdA = texImage(i); }), load(A + 'kit/arena_crowd.bin', (r) => r.arrayBuffer()).then((b) => { W.crowdData = b; }),
   ];
   W.kits = {}; for (const k of KITS) jobs.push(loadBin(A + 'kit/' + k + '.bin.gz').then((b) => { W.kits[k] = buildKit(k, kitJ[k], b); }));
   await Promise.all(jobs); W.rep = new Float32Array(tex.land.map((t) => t[1]));

@@ -189,14 +189,16 @@ class Flyer {
     const v = Math.min(17, 4 + o.speed * 0.17) * (1 + 0.25 * this.glow), w = [0, 1, 2].map((i) => -f[i] * v + x[i] * (o.side || 0) * 5 - y[i] * (o.lift || 0) * 4 + y[i] * 0.9); this.near = o.near !== false; if (this.near) this.cape.update(o.dt, this.A, w, o.t, P); else this.cape.fresh = true;
   }
 }
-async function loadBody(k) {
+const bodyJob = {}, loadBody = (k) => bodyJob[k] || (bodyJob[k] = readBody(k).catch((e) => { delete bodyJob[k]; throw e; }));
+const bodyOf = (b) => RID.m['rider_' + b] || RID.m[b === 'f' ? 'rider_m' : 'rider_f']; // пока второй гонщик в пути, все летят в облике первого
+async function readBody(k) {
     const J = RID.info, A = 'assets/models/', [b, c, n] = await Promise.all([loadBin(A + k + '.bin.gz'), loadImage(A + k + '.webp'), loadImage(A + k + '_nrm.webp')]), j = J[k], v = j.v, src = new Uint8Array(b), out = new Uint8Array(v * 16);
     for (let i = 0; i < v; i++) { const d = i * 16; for (let q = 0; q < 6; q++) out[d + q] = src[i * 6 + q]; out[d + 6] = src[v * 6 + i * 2]; out[d + 7] = src[v * 6 + i * 2 + 1]; out[d + 8] = src[v * 8 + i * 2]; for (let q = 0; q < 4; q++) out[d + 12 + q] = src[v * 10 + i * 4 + q]; }
     const all = j.lod.reduce((x, y) => x + y, 0), idx = j.wide ? new Uint32Array(b.slice(v * 14, v * 14 + all * 4)) : new Uint16Array(b.slice(v * 14, v * 14 + all * 2)), buf = buffer(out), U = gl.UNSIGNED_SHORT;
     RID.m[k] = { m: vao([{ loc: 0, buf, n: 3, type: U, norm: true, stride: 16, off: 0 }, { loc: 1, buf, n: 2, type: gl.BYTE, norm: true, stride: 16, off: 6 }, { loc: 3, buf, n: 4, type: gl.UNSIGNED_BYTE, norm: true, stride: 16, off: 8 }, { loc: 2, buf, n: 2, type: U, norm: true, stride: 16, off: 12 }], idx), lod: j.lod, lo: j.lo, span: j.hi.map((h, i) => h - j.lo[i]), c: texImage(c), n: texImage(n) };
 }
-async function loadRiders() { RID.info = await loadJSON('assets/models/models.json'); await Promise.all([loadBody('rider_f'), loadBody('rider_m'), ...HOUSES.map(async (h, i) => { RID.crest[i] = texImage(await loadImage('assets/ui/' + h.id + '.webp')); })]); }
-let dragonJob = null; const loadDragon = () => dragonJob || (dragonJob = loadBody('dragon').catch((e) => { dragonJob = null; throw e; })); // нужен только шестой гонке: едет в фоне
+async function loadRiders(mine) { RID.info = await loadJSON('assets/models/models.json'); await Promise.all([loadBody('rider_' + mine), ...HOUSES.map(async (h, i) => { RID.crest[i] = texImage(await loadImage('assets/ui/' + h.id + '.webp')); })]); }
+const loadDragon = () => loadBody('dragon'); // нужен только шестой гонке: едет в фоне
 function riderPrograms() {
   PR.rider = program('гонщик', V_RIDER, F_RIDER); PR.gear = program('метла', V_GEAR, F_GEAR); PR.cape = program('плащ', V_CAPE, F_CAPE); PR.dragon = program('дракон', V_DRAGON, F_DRAGON);
   PR.riderD = program('гонщик, тень', V_RIDER, F_NONE); PR.gearD = program('метла, тень', V_GEAR, F_NONE); PR.capeD = program('плащ, тень', V_CAPE, F_NONE);
@@ -205,14 +207,14 @@ const lodCut = (R, l) => [R.lod[l], R.lod.slice(0, l).reduce((a, b) => a + b, 0)
 function drawFlyers(list, cam, mirror) {
   const seen = list.filter((f) => !f.hidden && ballSeen(f.c[0], f.c[1], f.c[2], 3)); if (!seen.length) return; const cull = 0; state(true, true, '', cull);
   const D = (f) => Math.hypot(f.c[0] - cam[0], f.c[1] - Math.abs(cam[1]), f.c[2] - cam[2]); use(PR.rider);
-  for (const f of seen) { const R = RID.m['rider_' + f.body], d = D(f), l = mirror ? 2 : d < 9 ? 0 : d < 26 ? 1 : 2, [n, first] = lodCut(R, l); bind2D('tA', R.c); bind2D('tB', R.n); set(PR.rider, { uLo: R.lo, uSpan: R.span, uM: f.M, uPose: f.pose, uCloth: HOUSE_RGB[f.house], uMine: f.mine ? 1 : 0, uGlow: f.flash }); draw(R.m, n, first); }
+  for (const f of seen) { const R = bodyOf(f.body), d = D(f), l = mirror ? 2 : d < 9 ? 0 : d < 26 ? 1 : 2, [n, first] = lodCut(R, l); bind2D('tA', R.c); bind2D('tB', R.n); set(PR.rider, { uLo: R.lo, uSpan: R.span, uM: f.M, uPose: f.pose, uCloth: HOUSE_RGB[f.house], uMine: f.mine ? 1 : 0, uGlow: f.flash }); draw(R.m, n, first); }
   use(PR.gear); for (const f of seen) { const d = D(f); set(PR.gear, { uM: f.M, uFly: f.fly, uMagic: [...HOUSE_GLOW[f.house], f.glow], uLvl: f.up[0], uMine: f.mine ? 1 : 0 }); draw(broomFor(f.up, f.mine && d < 12 && !mirror)); }
   use(PR.cape); for (const f of seen) if (f.near) { bind2D('tA', RID.crest[f.house]); set(PR.cape, { uAt: [...f.pos, RIDER_SCALE], uCloth: HOUSE_RGB[f.house], uTrim: HOUSE_TRIM[f.house], uMagic: [...HOUSE_GLOW[f.house], f.glow], uMine: f.mine ? 1 : 0 }); draw(f.cape.m); }
 }
 /* Тень игрока на самом себе: небольшая карта вокруг фигуры */
 function selfShadow(f) {
   const Z = Q.tier > 0 ? 1024 : 512; if (!RID.sh) RID.sh = target(Z, Z, { fmt: null, depth: 'shadow' }); const dir = W.sun, r = V3.norm(V3.cross([0, 1, 0], dir)), u = V3.cross(dir, r), fw = dir.map((v) => -v), V = M4.view(M4.make(), f.c, r, u, fw), P = M4.ortho(M4.make(), 2.1, 2.1, -4, 4), m = M4.mul(M4.make(), P, V), d = frame.data, keep = d.slice(0, 16);
-  d.set(m, FO.selfm); d.set([1, 1 / Z, 0, 0], FO.selfi); d.set(m, 0); pushFrame(); into(RID.sh); state(true, true, '', 0); gl.clear(gl.DEPTH_BUFFER_BIT); const R = RID.m['rider_' + f.body], [n, first] = lodCut(R, 1);
+  d.set(m, FO.selfm); d.set([1, 1 / Z, 0, 0], FO.selfi); d.set(m, 0); pushFrame(); into(RID.sh); state(true, true, '', 0); gl.clear(gl.DEPTH_BUFFER_BIT); const R = bodyOf(f.body), [n, first] = lodCut(R, 1);
   use(PR.riderD, { uLo: R.lo, uSpan: R.span, uM: f.M, uPose: f.pose }); draw(R.m, n, first); use(PR.gearD, { uM: f.M, uFly: f.fly }); draw(broomFor(f.up, false)); use(PR.capeD, { uAt: [...f.pos, RIDER_SCALE] }); draw(f.cape.m); d.set(keep, 0);
 }
 function drawDragon(D, cam, mirror) { // D: { M, c, flap:[фаза, размах, изгиб, 0], heat }

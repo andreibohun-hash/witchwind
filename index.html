@@ -100,11 +100,27 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 <link rel="preload" href="assets/fonts/Forum-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/AlegreyaSans-500-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/AlegreyaSans-700-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<script src="src/tracks.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/core.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/gl.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/shaders.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/world.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/post.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/rider.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/fx.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/scene.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/audio.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/ui.js?v=843b9459" defer fetchpriority="high"></script>
+<script src="src/main.js?v=843b9459" defer fetchpriority="high"></script>
 <script>
-/* Ассеты титула начинают качаться вместе со страницей, не дожидаясь кода; src/gl.js забирает их из EARLY */
-const EARLY = {}; for (const u of ('world/world.json world/near.bin.gz world/far.bin.gz world/macro.webp world/macro_far.webp tex/tex.json kit/kit.json kit/arena_crowd.bin tree/tree.json sky/sky.json sky/r1.jpg models/models.json '
-  + 'castle bridge viaduct abbey arena train'.replace(/\w+/g, 'kit/$&.bin.gz') + ' ' + 'imp_c imp_d bough_c bough_d'.replace(/\w+/g, 'tree/$&.webp') + ' ' + 'rider_f rider_m'.replace(/\w+/g, 'models/$&.bin.gz models/$&.webp models/$&_nrm.webp') + ' '
-  + '0 1 2 3 4 5 6 7'.replace(/\d/g, 'tex512/land_$&_c.webp tex512/land_$&_n.jpg') + ' ' + '0 1 2 3 4 5 6 7 8 9'.replace(/\d/g, 'tex512/kit_$&_c.webp tex512/kit_$&_n.jpg') + ' fx/noise.png fx/water1.jpg fx/water2.jpg fx/crowd.webp fx/crowd_a.webp fx/puff.png').split(' ')) EARLY['assets/' + u] = fetch('assets/' + u).catch(() => null);
+/* Ассеты титула качаются вместе со страницей, не дожидаясь кода (src/gl.js забирает их из EARLY), но уступают дорогу скриптам. GOT — байты для полосы загрузки; all сверяет test.mjs */
+const EARLY = {}, GOT = { now: 0, all: 10650000, on: null };
+{ let mine = 'f'; try { if (JSON.parse(localStorage.getItem('witchwind.v1')).body === 'm') mine = 'm'; } catch (e) { /* первый запуск */ }
+  const count = (r) => (!r.ok || !r.body || typeof TransformStream === 'undefined' ? r : new Response(r.body.pipeThrough(new TransformStream({ transform(c, to) { GOT.now += c.length; to.enqueue(c); if (GOT.on) GOT.on(); } }, undefined, new CountQueuingStrategy({ highWaterMark: 1e5 }))), { headers: { 'content-type': r.headers.get('content-type') || '' } }));
+  for (const u of ('world/world.json tex/tex.json kit/kit.json tree/tree.json sky/sky.json models/models.json world/near.bin.gz world/far.bin.gz world/macro.webp world/macro_far.webp sky/r1.jpg kit/arena_crowd.bin '
+    + 'castle bridge viaduct abbey arena train'.replace(/\w+/g, 'kit/$&.bin.gz') + ' ' + 'imp_c imp_d bough_c bough_d'.replace(/\w+/g, 'tree/$&.webp') + ` models/rider_${mine}.bin.gz models/rider_${mine}.webp models/rider_${mine}_nrm.webp `
+    + '0 1 2 3 4 5 6 7'.replace(/\d/g, 'tex256/land_$&_c.webp tex256/land_$&_n.jpg') + ' ' + '0 1 2 3 4 5 6 7 8 9'.replace(/\d/g, 'tex256/kit_$&_c.webp tex256/kit_$&_n.jpg') + ' fx/noise.webp fx/water1.jpg fx/water2.jpg fx/crowd.webp fx/crowd_a.webp fx/puff.webp').split(' ')) EARLY['assets/' + u] = fetch('assets/' + u, { priority: 'low' }).then(count).catch(() => null);
+}
 </script>
 </head>
 <body>
@@ -138,17 +154,5 @@ const EARLY = {}; for (const u of ('world/world.json world/near.bin.gz world/far
   <div id="dev"></div>
   <div id="toast" class="hide"></div>
 </main>
-<script src="src/tracks.js?v=7e28d9b5"></script>
-<script src="src/core.js?v=7e28d9b5"></script>
-<script src="src/gl.js?v=7e28d9b5"></script>
-<script src="src/shaders.js?v=7e28d9b5"></script>
-<script src="src/world.js?v=7e28d9b5"></script>
-<script src="src/post.js?v=7e28d9b5"></script>
-<script src="src/rider.js?v=7e28d9b5"></script>
-<script src="src/fx.js?v=7e28d9b5"></script>
-<script src="src/scene.js?v=7e28d9b5"></script>
-<script src="src/audio.js?v=7e28d9b5"></script>
-<script src="src/ui.js?v=7e28d9b5"></script>
-<script src="src/main.js?v=7e28d9b5"></script>
 </body>
 </html>

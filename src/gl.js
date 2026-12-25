@@ -245,10 +245,18 @@ async function compileAll(onStep) {
 }
 
 /* ---------- Загрузка ассетов ---------- */
-const LOAD = { done: 0, all: 0, on: null };
-const tick = () => { LOAD.done++; if (LOAD.on) LOAD.on(LOAD.done / LOAD.all); };
-async function get(url) { LOAD.all++; let err; const early = typeof EARLY === 'object' && EARLY[url]; if (early) { delete EARLY[url]; const r = await early; if (r && r.ok) return r; }
-  for (let k = 0; k < 3; k++) { try { const r = await fetch(url); if (r.ok) return r; err = r.status; } catch (e) { err = e; } await new Promise((r) => setTimeout(r, 300 * (k + 1))); } throw new Error('Не загрузился ' + url + ': ' + err); }
-async function loadBin(url) { const r = await get(url), b = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); tick(); return b; }
-async function loadJSON(url) { const r = await (await get(url)).json(); tick(); return r; }
-async function loadImage(url, size) { const b = await (await get(url)).blob(), o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }; if (size) { o.resizeWidth = o.resizeHeight = size; o.resizeQuality = 'high'; } const im = await createImageBitmap(b, o); tick(); return im; }
+/* Скачать и прочитать; обрыв посреди файла — тоже повод повторить. Первая попытка берёт то, что уже качает страница (EARLY в index.html) */
+async function load(url, read) {
+  let err; for (let k = 0; k < 4; k++) {
+    if (k) await new Promise((r) => setTimeout(r, 300 * k));
+    try { const early = !k && typeof EARLY === 'object' && EARLY[url]; if (early) delete EARLY[url]; const r = early ? await early : await fetch(url); if (r && r.ok) return await read(r); err = r ? r.status : 'сеть'; } catch (e) { err = e; }
+  } throw new Error('Не загрузился ' + url + ': ' + err);
+}
+const loadBin = (url) => load(url, (r) => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const loadJSON = (url) => load(url, (r) => r.json());
+const bitmap = (blob) => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+const loadImage = (url) => load(url, async (r) => bitmap(await r.blob()));
+/* Составляющая из разностей с предыдущей вершиной (зигзаг, байтовые плоскости — tools/meshpack.py) → out[at + i·step]; вернёт, где кончилась */
+function unDelta(a, o, n, planes, out, at, step) {
+  let s = 0; for (let i = 0; i < n; i++) { let z = a[o + i] | a[o + n + i] << 8; if (planes > 2) z |= a[o + 2 * n + i] << 16; s += (z >> 1) ^ -(z & 1); out[at + i * step] = s; } return o + n * planes;
+}

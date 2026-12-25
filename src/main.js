@@ -71,7 +71,7 @@ const dropShow = () => { if (G.show) { G.show.free(); G.show = null; } }, dropSt
 const STAND_AT = 560; // место витрины: над озером, замок за спиной
 let goN = 0;
 async function go(name, arg) {
-  const from = G.screen, n = ++goN; log('screen', name, arg === undefined ? '' : arg);
+  const from = G.screen, n = ++goN; log('screen', name, arg === undefined ? '' : arg); if (from !== 'load') late();
   if (name === 'pause') { G.paused = true; G.screen = 'pause'; show('pause'); SND.quiet(); return; }
   if (name === 'settings' || name === 'races') { UI.sure = false; if (from !== 'settings' && from !== 'races') G.back = from; G.screen = name; show(name); return; }
   const need = name === 'race' || name === 'intro' ? RACES[G.next].id : name === 'results' ? W.id : name === 'final' ? 'r4' : 'r1'; if (W.id !== need) { G.black = 1; $('black').style.opacity = 1; $('black').className = 'load'; G.wait = true; try { await Promise.all([setLook(need), need === 'r6' ? loadDragon() : 0]); } catch (e) { if (n === goN) { G.wait = false; $('black').className = ''; toast(tr('Не загрузилось. Проверьте сеть и попробуйте снова', 'Loading failed. Check the network and retry')); } return; } if (n !== goN) return; G.wait = false; $('black').className = ''; }
@@ -92,7 +92,7 @@ Object.assign(UI.act, {
   riderOk() { SND.play('tap'); store(); const s = G.save; if (!s.met && !s.places.length) { G.free = false; G.next = s.race; go('intro'); } else go('title'); },
   start() { if (G.screen !== 'intro') return; SND.play('tap'); go('race'); }, resume() { SND.play('tap'); G.paused = false; G.screen = 'race'; show('race'); POST.eyeSet = false; }, restart() { SND.play('tap'); go('race'); }, quit() { SND.play('tap'); G.paused = false; go('title'); },
   back() { SND.play('tap'); store(); const b = G.back; if (b === 'pause' || b === 'race') { G.screen = 'pause'; show('pause'); } else go(b === 'load' ? 'title' : b); }, home() { SND.play('tap'); go('title'); },
-  set(v) { const [k, x] = v.split('='); G.save[k] = +x; store(); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); if (k === 'gfx') { GFX.scale = 1; GFX.soft = 0; GFX.probe = null; GFX.lock = false; pickTier(); if (Q.tier > 1) sharpen(); W.shadow && (Q.shadow = W.shadowSize || Q.shadow); POST.w = 0; fit(true); } SND.play('tap'); SCR.settings(); },
+  set(v) { const [k, x] = v.split('='); G.save[k] = +x; store(); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); if (k === 'gfx') { GFX.scale = 1; GFX.soft = 0; GFX.probe = null; GFX.lock = false; pickTier(); late(); W.shadow && (Q.shadow = W.shadowSize || Q.shadow); POST.w = 0; fit(true); } SND.play('tap'); SCR.settings(); },
   unlock() { G.save.unlockAll = true; store(); log('event', 'cheat', 'unlockAll=true'); toast(tr('Все уровни открыты', 'All levels unlocked')); show(G.screen); }, relock() { G.save.unlockAll = false; store(); log('event', 'cheat', 'unlockAll=false'); show(G.screen); },
   wipe() { if (!UI.sure) { UI.sure = true; SCR.settings(); return; } UI.sure = false; const s = G.save; G.save = Object.assign(newSave(), EXTRA, { sound: s.sound, music: s.music, gfx: s.gfx, sens: s.sens }); store(); toast(tr('Прогресс сброшен', 'Progress reset')); go('title'); G.attract = false; },
   free(v) { const i = +v, s = G.save; if (!(s.unlockAll || i <= s.race || s.cups.length)) { SND.play('no'); toast(tr('Сначала пройдите гонку ', 'Finish race ') + i); return; } SND.play('tap'); G.next = i; G.free = i !== s.race; go('intro'); },
@@ -196,15 +196,18 @@ window.WITCHWIND = {
   god(on) { G.god = on !== false; }, speed(x) { G.devScale = x || 1; }, unlockAll(on) { G.save.unlockAll = on !== false; store(); show(G.screen); return G.save.unlockAll; }, reset() { try { localStorage.removeItem(KEY); } catch (e) { /* нет хранилища */ } location.reload(); },
 };
 
+/* Всё, без чего титул обошёлся: второй гонщик, плотные текстуры, дракон. Повторный вызов докачивает то, что сорвалось */
+const late = async () => { for (const k of ['rider_f', 'rider_m']) await loadBody(k).catch(() => {}); await sharpen(); loadDragon().catch(() => {}); };
+
 /* ---------- Старт ---------- */
 (async () => {
-  pickTier(); fit(); $('loadTxt').textContent = tr('Ветер просыпается…', 'The wind is waking…'); let k0 = 0, k1 = 0; const bar = () => { $('loadBar').style.transform = `scaleX(${0.75 * k0 + 0.25 * k1})`; };
+  pickTier(); fit(); $('loadTxt').textContent = tr('Ветер просыпается…', 'The wind is waking…'); let k0 = 0, k1 = 0; const bar = () => { $('loadBar').style.transform = `scaleX(${0.9 * k0 + 0.1 * k1})`; };
   if (location.hash === '#unlock') { G.save.unlockAll = true; store(); } if (location.hash === '#dev') { $('dev').classList.add('on'); drawDev(); }
-  initGL(cv); worldPrograms(); postPrograms(); riderPrograms(); fxPrograms(); LOAD.on = (k) => { k0 = Math.max(k0, Math.min(1, LOAD.done / Math.max(LOAD.all, 81))); bar(); };
+  initGL(cv); worldPrograms(); postPrograms(); riderPrograms(); fxPrograms(); (GOT.on = () => { k0 = Math.min(1, GOT.now / GOT.all); bar(); })();
   cv.addEventListener('webglcontextlost', (e) => { // видеокарта отобрала кадр: прогресс сохранён, один раз в минуту перезагружаемся сами
     e.preventDefault(); let ago = 1e9; try { ago = Date.now() - (+sessionStorage.getItem('witchwind.lost') || 0); sessionStorage.setItem('witchwind.lost', Date.now()); } catch (x) { ago = 0; }
     if (ago > 60000) { G.ready = false; location.reload(); } else fail(new Error(tr('видеокарта сбросила кадр', 'graphics context lost')));
   });
-  await Promise.all([loadWorld(), loadRiders(), loadFx(), skyImage('r1')]); k0 = 1; await compileAll((k) => { k1 = k; bar(); }); bakeNormals(); G.ready = true; fit(true); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); await setLook('r1');
-  setTimeout(() => { loadDragon().catch(() => {}); if (Q.tier > 1) sharpen(); }, 1500); const h = location.hash.slice(1), m = h.match(/^r([1-6])$/); await (m ? WITCHWIND.play(+m[1]) : go(['rider', 'shop', 'races', 'settings', 'intro', 'final'].includes(h) ? h : 'title')); lastT = performance.now(); requestAnimationFrame(raf); log('event', 'boot', `${((performance.now() - T0) / 1000).toFixed(1)} с, ${CAPS.name}`);
+  await Promise.all([loadWorld(), loadRiders(G.save.body), loadFx(), skyImage('r1')]); GOT.on = null; k0 = 1; await compileAll((k) => { k1 = k; bar(); }); bakeNormals(); G.ready = true; fit(true); SND.mute(!G.save.sound); SND.setMusic(!!G.save.music); await setLook('r1');
+  setTimeout(late, 700); const h = location.hash.slice(1), m = h.match(/^r([1-6])$/); await (m ? WITCHWIND.play(+m[1]) : go(['rider', 'shop', 'races', 'settings', 'intro', 'final'].includes(h) ? h : 'title')); lastT = performance.now(); requestAnimationFrame(raf); log('event', 'boot', `${((performance.now() - T0) / 1000).toFixed(1)} с, ${CAPS.name}`);
 })().catch(fail);

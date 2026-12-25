@@ -247,7 +247,8 @@ async function compileAll(onStep) {
 /* ---------- Загрузка ассетов ---------- */
 const LOAD = { done: 0, all: 0, on: null };
 const tick = () => { LOAD.done++; if (LOAD.on) LOAD.on(LOAD.done / LOAD.all); };
-async function get(url) { LOAD.all++; let err; for (let k = 0; k < 3; k++) { try { const r = await fetch(url); if (r.ok) return r; err = r.status; } catch (e) { err = e; } await new Promise((r) => setTimeout(r, 300 * (k + 1))); } throw new Error('Не загрузился ' + url + ': ' + err); }
+async function get(url) { LOAD.all++; let err; const early = typeof EARLY === 'object' && EARLY[url]; if (early) { delete EARLY[url]; const r = await early; if (r && r.ok) return r; }
+  for (let k = 0; k < 3; k++) { try { const r = await fetch(url); if (r.ok) return r; err = r.status; } catch (e) { err = e; } await new Promise((r) => setTimeout(r, 300 * (k + 1))); } throw new Error('Не загрузился ' + url + ': ' + err); }
 async function loadBin(url) { const r = await get(url), b = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); tick(); return b; }
 async function loadJSON(url) { const r = await (await get(url)).json(); tick(); return r; }
 async function loadImage(url, size) { const b = await (await get(url)).blob(), o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }; if (size) { o.resizeWidth = o.resizeHeight = size; o.resizeQuality = 'high'; } const im = await createImageBitmap(b, o); tick(); return im; }
